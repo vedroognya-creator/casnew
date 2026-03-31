@@ -1431,10 +1431,33 @@
             return db[categoryIndex][db[categoryIndex].length - 1]; 
         }
 
+        function getTagMatchInfo(items) {
+            const tags0 = items[0].tags || [];
+            const tags1 = items[1].tags || [];
+            const tags2 = items[2].tags || [];
+
+            const intersect01 = tags0.some(t => tags1.includes(t));
+            const intersect02 = tags0.some(t => tags2.includes(t));
+            const intersect12 = tags1.some(t => tags2.includes(t));
+            const intersectAll = tags0.some(t => tags1.includes(t) && tags2.includes(t));
+            const pairMatches = [];
+
+            if (intersect01) pairMatches.push([0, 1]);
+            if (intersect02) pairMatches.push([0, 2]);
+            if (intersect12) pairMatches.push([1, 2]);
+
+            return { intersectAll, pairMatches };
+        }
+
+        function getRandomColorFromPool(pool) {
+            return pool[Math.floor(Math.random() * pool.length)];
+        }
+
         function determineSpinOutcome() {
             let finalRarity = 'bronze';
             let forceLegendary = false;
             let forceGold = false;
+            const luckySpin = Math.random() < 0.035;
 
             if (activeBuff && activeBuff.type === 'legendary' && buffSpinsLeft > 0) {
                 forceLegendary = true;
@@ -1445,11 +1468,31 @@
             if (forceLegendary) finalRarity = 'legendary';
             else if (forceGold) finalRarity = 'gold';
             else {
-                const rand = Math.random() * 100;
-                if (rand < 1) finalRarity = 'demon';          
-                else if (rand < 4) finalRarity = 'legendary';       
-                else if (rand < 15) finalRarity = 'gold';      
-                else if (rand < 45) finalRarity = 'silver';    
+                let legendaryChance = 0.8;
+                let demonChance = 0.25;
+                let goldChance = 3;
+
+                if (luckySpin) {
+                    legendaryChance = Math.min(legendaryChance * 4, 4);
+                    demonChance = Math.min(demonChance * 4, 1.25);
+                    goldChance = Math.min(goldChance * 3, 9);
+                }
+
+                const topRoll = Math.random() * 100;
+                if (topRoll < legendaryChance) {
+                    finalRarity = 'legendary';
+                } else if (topRoll < legendaryChance + demonChance) {
+                    finalRarity = 'demon';
+                } else {
+                    const bronzeFamilyWeight = 60;
+                    const silverFamilyWeight = 35;
+                    const goldFamilyWeight = goldChance;
+                    const familyTotal = bronzeFamilyWeight + silverFamilyWeight + goldFamilyWeight;
+                    const familyRoll = Math.random() * familyTotal;
+                    if (familyRoll < bronzeFamilyWeight) finalRarity = 'bronze';
+                    else if (familyRoll < bronzeFamilyWeight + silverFamilyWeight) finalRarity = 'silver';
+                    else finalRarity = 'gold';
+                }
             }
 
             if ((finalRarity === 'demon' || finalRarity === 'legendary') && activeBuff && activeBuff.type === 'lock' && buffSpinsLeft > 0) {
@@ -1497,51 +1540,64 @@
                 slotColors = ['gold', 'gold', 'gold']; 
             } 
             else if (finalRarity === 'silver') {
-                const tags0 = items[0].tags || [];
-                const tags1 = items[1].tags || [];
-                const tags2 = items[2].tags || [];
+                const { intersectAll, pairMatches } = getTagMatchInfo(items);
+                const shouldBeSilverPlus = Math.random() < 0.25;
 
-                const intersect01 = tags0.some(t => tags1.includes(t));
-                const intersect02 = tags0.some(t => tags2.includes(t));
-                const intersect12 = tags1.some(t => tags2.includes(t));
+                if (shouldBeSilverPlus && intersectAll) {
+                    slotColors = ['silver', 'silver', 'silver'];
+                } else if (shouldBeSilverPlus && pairMatches.length > 0) {
+                    const pair = pairMatches[Math.floor(Math.random() * pairMatches.length)];
+                    const randomPool = ['bronze', 'gold', 'legendary'];
+                    slotColors = [getRandomColorFromPool(randomPool), getRandomColorFromPool(randomPool), getRandomColorFromPool(randomPool)];
+                    slotColors[pair[0]] = 'silver';
+                    slotColors[pair[1]] = 'silver';
+                } else {
+                    let isSilver = [false, false, false];
+                    pairMatches.forEach(pair => {
+                        isSilver[pair[0]] = true;
+                        isSilver[pair[1]] = true;
+                    });
 
-                let isSilver = [false, false, false];
-                if (intersect01) { isSilver[0] = true; isSilver[1] = true; }
-                if (intersect02) { isSilver[0] = true; isSilver[2] = true; }
-                if (intersect12) { isSilver[1] = true; isSilver[2] = true; }
+                    if (!isSilver.includes(true)) isSilver = [true, true, false];
 
-                if (!isSilver.includes(true)) {
-                    isSilver = [true, true, false]; 
+                    const randomPool = ['bronze', 'gold', 'legendary'];
+                    slotColors = isSilver.map((isSilv) => isSilv ? 'silver' : getRandomColorFromPool(randomPool));
                 }
-
-                const randomPool = ['bronze', 'gold', 'legendary'];
-                slotColors = isSilver.map((isSilv) => {
-                    if (isSilv) return 'silver'; 
-                    return randomPool[Math.floor(Math.random() * randomPool.length)];
-                });
             } 
             else { 
-                let availableSpecialColors = ['silver', 'gold', 'legendary'];
-                slotColors = [null, null, null]; 
-                
-                let guaranteedBronzeIndex = Math.floor(Math.random() * 3);
-                slotColors[guaranteedBronzeIndex] = 'bronze';
-                
-                for (let i = 0; i < 3; i++) {
-                    if (slotColors[i] !== null) continue; 
-                    
-                    let currentPool = ['bronze', ...availableSpecialColors];
-                    let pickedColor = currentPool[Math.floor(Math.random() * currentPool.length)];
-                    
-                    slotColors[i] = pickedColor;
-                    
-                    if (pickedColor !== 'bronze') {
-                        availableSpecialColors = availableSpecialColors.filter(c => c !== pickedColor);
+                const { intersectAll, pairMatches } = getTagMatchInfo(items);
+                const shouldBeBronzePlus = Math.random() < 0.25;
+
+                if (shouldBeBronzePlus && intersectAll) {
+                    slotColors = ['bronze', 'bronze', 'bronze'];
+                } else if (shouldBeBronzePlus && pairMatches.length > 0) {
+                    const pair = pairMatches[Math.floor(Math.random() * pairMatches.length)];
+                    const randomPool = ['silver', 'gold', 'legendary'];
+                    slotColors = [getRandomColorFromPool(randomPool), getRandomColorFromPool(randomPool), getRandomColorFromPool(randomPool)];
+                    slotColors[pair[0]] = 'bronze';
+                    slotColors[pair[1]] = 'bronze';
+                } else {
+                    let availableSpecialColors = ['silver', 'gold', 'legendary'];
+                    slotColors = [null, null, null];
+
+                    let guaranteedBronzeIndex = Math.floor(Math.random() * 3);
+                    slotColors[guaranteedBronzeIndex] = 'bronze';
+
+                    for (let i = 0; i < 3; i++) {
+                        if (slotColors[i] !== null) continue;
+
+                        let currentPool = ['bronze', ...availableSpecialColors];
+                        let pickedColor = getRandomColorFromPool(currentPool);
+                        slotColors[i] = pickedColor;
+
+                        if (pickedColor !== 'bronze') {
+                            availableSpecialColors = availableSpecialColors.filter(c => c !== pickedColor);
+                        }
                     }
                 }
             }
 
-            currentSpinState = { finalRarity, items, slotColors };
+            currentSpinState = { finalRarity, items, slotColors, luckySpin };
 
             for (let c = 0; c < 3; c++) {
                 for (let i = 0; i < db[c].length; i++) {
